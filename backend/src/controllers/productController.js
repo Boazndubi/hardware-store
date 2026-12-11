@@ -4,6 +4,7 @@
 // Stock levels are tracked separately in the inventory table.
 
 import { PrismaClient } from '@prisma/client';
+import { toAmount, assertOwned, sendError } from '../lib/checks.js';
 const prisma = new PrismaClient();
 
 // ── Helper: generate a SKU ────────────────────
@@ -120,6 +121,14 @@ export const createProduct = async (req, res) => {
     }
 
     // Use provided SKU or auto-generate one
+    toAmount(buyingPrice, 'Buying price');
+    toAmount(sellingPrice, 'Selling price');
+    toAmount(initialStock || 0, 'Initial stock', { allowZero: true });
+    toAmount(reorderLevel || 0, 'Reorder level', { allowZero: true });
+    if (categoryId) {
+      await assertOwned(prisma.category, [categoryId], req.user.businessId, 'Category');
+    }
+
     const productSKU = sku || await generateSKU(req.user.businessId);
 
     // Check SKU is not already in use
@@ -203,7 +212,7 @@ export const createProduct = async (req, res) => {
 
     res.status(201).json(product);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to create product', message: error.message });
+    sendError(res, error, 'Failed to create product');
   }
 };
 
@@ -225,6 +234,12 @@ export const updateProduct = async (req, res) => {
       return res.status(404).json({ error: 'Product not found' });
     }
 
+    if (buyingPrice) toAmount(buyingPrice, 'Buying price');
+    if (sellingPrice) toAmount(sellingPrice, 'Selling price');
+    if (categoryId) {
+      await assertOwned(prisma.category, [categoryId], req.user.businessId, 'Category');
+    }
+
     const product = await prisma.product.update({
       where: { id },
       data: {
@@ -243,7 +258,7 @@ export const updateProduct = async (req, res) => {
 
     res.json(product);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update product', message: error.message });
+    sendError(res, error, 'Failed to update product');
   }
 };
 

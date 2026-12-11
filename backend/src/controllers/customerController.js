@@ -4,6 +4,7 @@
 // Credit customers can buy now and pay later.
 
 import { PrismaClient } from '@prisma/client';
+import { HttpError, toAmount, sendError } from '../lib/checks.js';
 const prisma = new PrismaClient();
 
 // ── GET ALL CUSTOMERS ─────────────────────────
@@ -155,7 +156,7 @@ export const recordCreditPayment = async (req, res) => {
       return res.status(404).json({ error: 'Customer not found' });
     }
 
-    const paymentAmount = parseFloat(amount);
+    const paymentAmount = toAmount(amount, 'Amount');
 
     // Cannot pay more than what is owed
     if (paymentAmount > parseFloat(customer.creditBalance)) {
@@ -166,6 +167,15 @@ export const recordCreditPayment = async (req, res) => {
 
     // Record payment and reduce credit balance in one transaction
     const result = await prisma.$transaction(async (tx) => {
+      // Only reduce the balance if it still covers this payment
+      const { count } = await tx.customer.updateMany({
+        where: { id, creditBalance: { gte: paymentAmount } },
+        data:  { creditBalance: { decrement: paymentAmount } },
+      });
+      if (count === 0) {
+        throw new HttpError(409, 'Payment exceeds outstanding balance');
+      }
+
       const payment = await tx.payment.create({
         data: {
           customerId:   id,
@@ -176,14 +186,7 @@ export const recordCreditPayment = async (req, res) => {
         },
       });
 
-      // Reduce the customer's outstanding balance
-      const updated = await tx.customer.update({
-        where: { id },
-        data: {
-          creditBalance: { decrement: paymentAmount },
-        },
-      });
-
+      const updated = await tx.customer.findUnique({ where: { id } });
       return { payment, customer: updated };
     });
 
@@ -195,7 +198,7 @@ export const recordCreditPayment = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({ error: 'Failed to record payment', message: error.message });
+    sendError(res, error, 'Failed to record payment');
   }
 };
 

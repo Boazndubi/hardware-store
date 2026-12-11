@@ -5,6 +5,7 @@
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
+import { assertOwned, sendError } from '../lib/checks.js';
 const prisma = new PrismaClient();
 
 // ── GET ALL USERS ─────────────────────────────
@@ -58,6 +59,10 @@ export const createUser = async (req, res) => {
       return res.status(409).json({ error: 'Email already registered' });
     }
 
+    if (branchIds?.length) {
+      await assertOwned(prisma.branch, branchIds, req.user.businessId, 'Branch');
+    }
+
     const passwordHash = await bcrypt.hash(password, 12);
 
     const result = await prisma.$transaction(async (tx) => {
@@ -101,7 +106,7 @@ export const createUser = async (req, res) => {
       userBranches: undefined,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to create user', message: error.message });
+    sendError(res, error, 'Failed to create user');
   }
 };
 
@@ -122,6 +127,10 @@ export const updateUser = async (req, res) => {
     // Cannot demote/change the owner's own role
     if (existing.id === req.user.userId && role && role !== 'OWNER') {
       return res.status(400).json({ error: 'Cannot change your own role' });
+    }
+
+    if (branchIds?.length) {
+      await assertOwned(prisma.branch, branchIds, req.user.businessId, 'Branch');
     }
 
     const updateData = {
@@ -166,7 +175,7 @@ export const updateUser = async (req, res) => {
       userBranches: undefined,
     });
   } catch (error) {
-    res.status(500).json({ error: 'Failed to update user', message: error.message });
+    sendError(res, error, 'Failed to update user');
   }
 };
 
