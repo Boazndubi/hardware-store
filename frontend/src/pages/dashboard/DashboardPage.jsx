@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'motion/react';
 import { reportsAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { greeting } from '../../lib/format';
 import {
   TodayHero, QuickActions, KpiStrip, TrendPanel, PaymentsPanel,
-  BestSellers, LowStock, Owing, RecentSales, Cashiers, DashboardSkeleton,
+  BestSellers, LowStock, Owing, RecentSales, Cashiers, DashboardSkeleton, stagger,
 } from './widgets';
 
 // Only these roles are allowed to see sales figures (the API enforces it too)
@@ -51,7 +52,7 @@ export default function DashboardPage() {
   // Cashiers and storekeepers: a simple welcome with the actions they need
   if (!canSeeReports) {
     return (
-      <div className="max-w-3xl space-y-4">
+      <motion.div className="max-w-3xl space-y-4" variants={stagger} initial="hidden" animate="show">
         <div>
           <h2 className="font-display text-3xl font-bold">{greeting()}, {firstName}</h2>
           <p className="text-sm text-brand-gray mt-1">
@@ -59,7 +60,7 @@ export default function DashboardPage() {
           </p>
         </div>
         <QuickActions role={user?.role} />
-      </div>
+      </motion.div>
     );
   }
 
@@ -80,7 +81,7 @@ export default function DashboardPage() {
   if (!data) return <DashboardSkeleton />;
 
   return (
-    <div className="space-y-4">
+    <motion.div className="space-y-4" variants={stagger} initial="hidden" animate="show">
       <div className="grid gap-4 lg:grid-cols-3">
         <TodayHero
           className="lg:col-span-2"
@@ -110,6 +111,6 @@ export default function DashboardPage() {
         <RecentSales className="lg:col-span-2" sales={data.recentSales} />
         <Cashiers cashiers={data.cashiers} />
       </div>
-    </div>
+    </motion.div>
   );
 }
