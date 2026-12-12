@@ -3,6 +3,7 @@
 // We track what we order, what arrives, and what we owe them.
 
 import { PrismaClient } from '@prisma/client';
+import { HttpError, toAmount, assertOwned, sendError } from '../lib/checks.js';
 const prisma = new PrismaClient();
 
 // ── GET ALL SUPPLIERS ─────────────────────────
@@ -112,6 +113,13 @@ export const createPurchaseOrder = async (req, res) => {
     }
 
     // Calculate total order value
+    await assertOwned(prisma.branch, [branchId], req.user.businessId, 'Branch');
+    await assertOwned(prisma.product, items.map(i => i.productId), req.user.businessId, 'Product');
+    for (const item of items) {
+      toAmount(item.qtyOrdered, 'Quantity ordered');
+      toAmount(item.unitCost, 'Unit cost', { allowZero: true });
+    }
+
     const totalAmount = items.reduce((sum, item) => {
       return sum + (parseFloat(item.unitCost) * parseFloat(item.qtyOrdered));
     }, 0);
@@ -148,7 +156,7 @@ export const createPurchaseOrder = async (req, res) => {
 
     res.status(201).json(order);
   } catch (error) {
-    res.status(500).json({ error: 'Failed to create purchase order', message: error.message });
+    sendError(res, error, 'Failed to create purchase order');
   }
 };
 
@@ -178,47 +186,48 @@ export const receiveStock = async (req, res) => {
       return res.status(400).json({ error: 'This order has already been fully received' });
     }
 
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new HttpError(400, 'At least one received item is required');
+    }
+
     const result = await prisma.$transaction(async (tx) => {
-      let allReceived = true;
+      // Lock the order so the same delivery cannot be received twice at once
+      await tx.$queryRaw`SELECT id FROM purchase_orders WHERE id = ${orderId} FOR UPDATE`;
+      const poItems = await tx.purchaseOrderItem.findMany({ where: { id: { in: order.items.map(i => i.id) } } });
 
+      let receivedValue = 0;
       for (const receivedItem of items) {
-        const poItem = order.items.find(i => i.id === receivedItem.poItemId);
-        if (!poItem) continue;
+        const poItem = poItems.find(i => i.id === receivedItem.poItemId);
+        if (!poItem) throw new HttpError(400, 'Item is not part of this order');
 
-        const newQtyReceived = parseFloat(poItem.qtyReceived) + parseFloat(receivedItem.qtyReceived);
+        const qty = toAmount(receivedItem.qtyReceived, 'Quantity received', { allowZero: true });
+        if (qty === 0) continue;
 
-        // Update received quantity on the PO line item
+        const newQtyReceived = parseFloat(poItem.qtyReceived) + qty;
+        if (newQtyReceived > parseFloat(poItem.qtyOrdered)) {
+          throw new HttpError(400, 'Cannot receive more than was ordered');
+        }
+        poItem.qtyReceived = newQtyReceived;
+        receivedValue += qty * parseFloat(poItem.unitCost);
+
         await tx.purchaseOrderItem.update({
           where: { id: poItem.id },
           data:  { qtyReceived: newQtyReceived },
         });
 
-        // Check if all items are fully received
-        if (newQtyReceived < parseFloat(poItem.qtyOrdered)) {
-          allReceived = false;
-        }
-
-        // Find inventory record for this product at this branch
         const inventory = await tx.inventory.findFirst({
-          where: {
-            productId: poItem.productId,
-            branchId:  order.branchId,
-          },
+          where: { productId: poItem.productId, branchId: order.branchId },
         });
-
         if (inventory) {
-          // Add received stock to inventory
           await tx.inventory.update({
             where: { id: inventory.id },
-            data:  { quantity: { increment: parseFloat(receivedItem.qtyReceived) } },
+            data:  { quantity: { increment: qty } },
           });
-
-          // Log the stock movement
           await tx.stockMovement.create({
             data: {
               inventoryId: inventory.id,
               userId:      req.user.userId,
-              quantity:    parseFloat(receivedItem.qtyReceived),
+              quantity:    qty,
               type:        'DELIVERY',
               referenceId: orderId,
               reason:      `Stock received from supplier — PO ${orderId}`,
@@ -227,18 +236,20 @@ export const receiveStock = async (req, res) => {
         }
       }
 
-      // Update order status
+      // Fully received only if EVERY line on the order is complete
+      const allReceived = poItems.every(
+        i => parseFloat(i.qtyReceived) >= parseFloat(i.qtyOrdered)
+      );
+
       const updatedOrder = await tx.purchaseOrder.update({
         where: { id: orderId },
-        data: {
-          status: allReceived ? 'FULLY_RECEIVED' : 'PARTIALLY_RECEIVED',
-        },
+        data:  { status: allReceived ? 'FULLY_RECEIVED' : 'PARTIALLY_RECEIVED' },
       });
 
-      // Increase what we owe the supplier
+      // Owe the supplier only for what arrived in this delivery
       await tx.supplier.update({
         where: { id: order.supplierId },
-        data:  { balanceOwed: { increment: parseFloat(order.totalAmount) } },
+        data:  { balanceOwed: { increment: receivedValue } },
       });
 
       return updatedOrder;
@@ -250,7 +261,7 @@ export const receiveStock = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({ error: 'Failed to receive stock', message: error.message });
+    sendError(res, error, 'Failed to receive stock');
   }
 };
 
@@ -272,6 +283,8 @@ export const paySupplier = async (req, res) => {
     if (!supplier) {
       return res.status(404).json({ error: 'Supplier not found' });
     }
+
+    toAmount(amount, 'Amount');
 
     const result = await prisma.$transaction(async (tx) => {
       const payment = await tx.supplierPayment.create({
@@ -301,7 +314,7 @@ export const paySupplier = async (req, res) => {
     });
 
   } catch (error) {
-    res.status(500).json({ error: 'Failed to record payment', message: error.message });
+    sendError(res, error, 'Failed to record payment');
   }
 };
 

@@ -7,6 +7,7 @@
 //   3. A payment record is created
 
 import { PrismaClient } from '@prisma/client';
+import { HttpError, toAmount, assertOwned, sendError } from '../lib/checks.js';
 const prisma = new PrismaClient();
 
 // ── CREATE SALE ───────────────────────────────
@@ -36,11 +37,22 @@ export const createSale = async (req, res) => {
       });
     }
 
+    const { businessId } = req.user;
+
+    // The branch and customer must belong to this business
+    await assertOwned(prisma.branch, [branchId], businessId, 'Branch');
+    if (customerId) {
+      await assertOwned(prisma.customer, [customerId], businessId, 'Customer');
+    }
+
     // ── Step 1: Validate all items and check stock ──
     // Do this BEFORE the transaction so we catch errors early
     const saleItems = [];
 
     for (const item of items) {
+      const quantity     = toAmount(item.quantity, 'Quantity');
+      const itemDiscount = toAmount(item.discount || 0, 'Item discount', { allowZero: true });
+
       // Find the product and its inventory at this branch
       const inventory = await prisma.inventory.findFirst({
         where: {
@@ -53,7 +65,7 @@ export const createSale = async (req, res) => {
       });
 
       // Product not found at this branch
-      if (!inventory) {
+      if (!inventory || inventory.product.businessId !== businessId) {
         return res.status(404).json({
           error: `Product not found at this branch: ${item.productId}`
         });
@@ -67,42 +79,58 @@ export const createSale = async (req, res) => {
       }
 
       // Check stock — cannot sell what you don't have
-      if (parseFloat(inventory.quantity) < parseFloat(item.quantity)) {
+      if (parseFloat(inventory.quantity) < quantity) {
         return res.status(400).json({
-          error: `Insufficient stock for ${inventory.product.name}. Available: ${inventory.quantity}, Requested: ${item.quantity}`
+          error: `Insufficient stock for ${inventory.product.name}. Available: ${inventory.quantity}, Requested: ${quantity}`
         });
       }
 
       // Calculate line item total
-      const unitPrice   = parseFloat(inventory.product.sellingPrice);
-      const quantity    = parseFloat(item.quantity);
-      const itemDiscount = parseFloat(item.discount || 0);
-      const itemTotal   = (unitPrice * quantity) - itemDiscount;
+      const unitPrice = parseFloat(inventory.product.sellingPrice);
+      if (itemDiscount > unitPrice * quantity) {
+        throw new HttpError(400, 'Item discount cannot exceed the line total');
+      }
 
       saleItems.push({
         productId:   item.productId,
         inventoryId: inventory.id,  // needed for stock movement
+        name:        inventory.product.name,
         quantity,
         unitPrice,
         discount:    itemDiscount,
-        total:       itemTotal,
+        total:       (unitPrice * quantity) - itemDiscount,
         vatRate:     parseFloat(inventory.product.vatRate),
       });
     }
 
     // ── Step 2: Calculate sale totals ──────────────
-    const cartDiscount = parseFloat(discount || 0);
-    const subtotal     = saleItems.reduce((sum, i) => sum + i.total, 0) - cartDiscount;
+    const round2       = n => Math.round((n + Number.EPSILON) * 100) / 100;
+    const itemsTotal   = saleItems.reduce((sum, i) => sum + i.total, 0);
+    const cartDiscount = toAmount(discount || 0, 'Discount', { allowZero: true });
+    if (cartDiscount > itemsTotal) {
+      throw new HttpError(400, 'Discount cannot exceed the sale amount');
+    }
+    const subtotal = round2(itemsTotal - cartDiscount);
 
-    // Calculate VAT on top of subtotal (16%)
-    // VAT is calculated per item based on its vatRate
-    const vatAmount = saleItems.reduce((sum, i) => {
-      return sum + (i.total * (i.vatRate / 100));
-    }, 0);
+    // VAT is charged on what the customer actually pays, so the cart
+    // discount is spread across the items before applying each VAT rate
+    const discountFactor = itemsTotal > 0 ? subtotal / itemsTotal : 0;
+    const vatAmount = round2(saleItems.reduce(
+      (sum, i) => sum + (i.total * discountFactor * (i.vatRate / 100)), 0
+    ));
 
-    const total = subtotal + vatAmount;
+    const total = round2(subtotal + vatAmount);
 
-    // ── Step 3: Validate payment total ─────────────
+    // ── Step 3: Validate payments ──────────────────
+    const methods = ['CASH', 'MPESA', 'BANK_TRANSFER', 'CHEQUE', 'CREDIT'];
+    for (const p of payments) {
+      if (!methods.includes(p.method)) throw new HttpError(400, 'Invalid payment method');
+      toAmount(p.amount, 'Payment amount', { allowZero: true });
+    }
+    if (!customerId && payments.some(p => p.method === 'CREDIT')) {
+      throw new HttpError(400, 'Select a customer for a credit sale');
+    }
+
     const paymentTotal = payments.reduce(
       (sum, p) => sum + parseFloat(p.amount), 0
     );
@@ -149,34 +177,33 @@ export const createSale = async (req, res) => {
         )
       );
 
-      // Deduct stock and log movement for each item
-      await Promise.all(
-        saleItems.map(async (item) => {
-          // Deduct stock from inventory
-          await tx.inventory.update({
-            where: { id: item.inventoryId },
-            data: {
-              quantity: {
-                // Prisma's decrement — safe atomic operation
-                decrement: item.quantity,
-              },
-            },
-          });
+      // Deduct stock and log movement for each item.
+      // The "enough stock" condition is part of the update itself, so two
+      // cashiers cannot both sell the last item. Sorted to avoid deadlocks.
+      const ordered = [...saleItems].sort((a, b) => a.inventoryId.localeCompare(b.inventoryId));
+      for (const item of ordered) {
+        const { count } = await tx.inventory.updateMany({
+          where: { id: item.inventoryId, quantity: { gte: item.quantity } },
+          data:  { quantity: { decrement: item.quantity } },
+        });
+        if (count === 0) {
+          // Throwing inside the transaction rolls the whole sale back
+          throw new HttpError(409, `Insufficient stock for ${item.name}`);
+        }
 
-          // Log the stock movement — this is the audit trail
-          await tx.stockMovement.create({
-            data: {
-              inventoryId: item.inventoryId,
-              userId:      req.user.userId,
-              // Negative quantity = stock going OUT
-              quantity:    -item.quantity,
-              type:        'SALE',
-              referenceId: sale.id,
-              reason:      `Sale ${sale.id}`,
-            },
-          });
-        })
-      );
+        // Log the stock movement — this is the audit trail
+        await tx.stockMovement.create({
+          data: {
+            inventoryId: item.inventoryId,
+            userId:      req.user.userId,
+            // Negative quantity = stock going OUT
+            quantity:    -item.quantity,
+            type:        'SALE',
+            referenceId: sale.id,
+            reason:      `Sale ${sale.id}`,
+          },
+        });
+      }
 
       // Record payments
       await Promise.all(
@@ -196,13 +223,15 @@ export const createSale = async (req, res) => {
 
       // If customer paid on credit, increase their credit balance
       if (customerId) {
-        const creditPayment = payments.find(p => p.method === 'CREDIT');
-        if (creditPayment) {
+        const creditTotal = payments
+          .filter(p => p.method === 'CREDIT')
+          .reduce((sum, p) => sum + parseFloat(p.amount), 0);
+        if (creditTotal > 0) {
           await tx.customer.update({
             where: { id: customerId },
             data: {
               creditBalance: {
-                increment: parseFloat(creditPayment.amount),
+                increment: creditTotal,
               },
             },
           });
@@ -231,8 +260,7 @@ export const createSale = async (req, res) => {
     res.status(201).json(sale);
 
   } catch (error) {
-    console.error('Sale error:', error);
-    res.status(500).json({ error: 'Failed to create sale', message: error.message });
+    sendError(res, error, 'Failed to create sale');
   }
 };
 
@@ -247,6 +275,8 @@ export const getSales = async (req, res) => {
       branch: { businessId: req.user.businessId },
       ...(branchId && { branchId }),
       ...(cashierId && { cashierId }),
+      // Cashiers only ever see their own sales (overrides any query filter)
+      ...(req.user.role === 'CASHIER' && { cashierId: req.user.userId }),
       ...(from || to) && {
         createdAt: {
           ...(from && { gte: new Date(from) }),
@@ -285,6 +315,7 @@ export const getSale = async (req, res) => {
       where: {
         id:     req.params.id,
         branch: { businessId: req.user.businessId },
+        ...(req.user.role === 'CASHIER' && { cashierId: req.user.userId }),
       },
       include: {
         saleItems: {
