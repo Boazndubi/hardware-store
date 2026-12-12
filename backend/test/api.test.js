@@ -130,3 +130,14 @@ test('cashiers only see their own sales', async () => {
   assert.equal((await sell(till.token)).status, 201);
   assert.equal((await ok('GET', '/sales', till.token)).length, 1);
 });
+
+test('dashboard overview reports today and is limited to report roles', async () => {
+  const overview = await ok('GET', '/reports/overview?days=7', a.token);
+  assert.equal(overview.trend.length, 7);
+  assert.ok(overview.today.revenue > 0);
+  assert.equal(overview.today.salesCount, overview.trend[6].salesCount);
+  assert.ok(Array.isArray(overview.recentSales) && overview.recentSales.length > 0);
+
+  const till = await ok('POST', '/auth/login', null, { email: 'till@test.local', password: 'test-only-pass' });
+  assert.equal((await call('GET', '/reports/overview', till.token)).status, 403);
+});
