@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import {
   getDashboard,
+  getOverview,
   getSalesReport,
   getStockReport,
   getBestSellers,
@@ -14,6 +15,7 @@ const router = Router();
 const reportAccess = [authenticate, authorize('OWNER', 'MANAGER', 'ACCOUNTANT')];
 
 router.get('/dashboard',    ...reportAccess, getDashboard);
+router.get('/overview',     ...reportAccess, getOverview);
 router.get('/sales',        ...reportAccess, getSalesReport);
 router.get('/stock',        ...reportAccess, getStockReport);
 router.get('/best-sellers', ...reportAccess, getBestSellers);

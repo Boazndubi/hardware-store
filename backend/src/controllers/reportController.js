@@ -354,3 +354,201 @@ export const getBestSellers = async (req, res) => {
     res.status(500).json({ error: 'Failed to fetch best sellers', message: error.message });
   }
 };
+
+// ── OVERVIEW (powers the dashboard) ───────────
+// GET /api/reports/overview?days=7
+// Everything the dashboard needs in one request.
+// "Today" follows Kenya time (UTC+3), not the server's clock,
+// so sales made after midnight in Nairobi count towards the new day.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const KENYA_OFFSET_MS = 3 * 60 * 60 * 1000;
+const startOfKenyaDay = (ts) =>
+  Math.floor((ts + KENYA_OFFSET_MS) / DAY_MS) * DAY_MS - KENYA_OFFSET_MS;
+const kenyaDateKey = (date) =>
+  new Date(date.getTime() + KENYA_OFFSET_MS).toISOString().slice(0, 10);
+const num    = (v) => parseFloat(v ?? 0) || 0;
+const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+export const getOverview = async (req, res) => {
+  try {
+    const { businessId } = req.user;
+    const days       = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 7));
+    const todayStart = startOfKenyaDay(Date.now());
+    const rangeStart = new Date(todayStart - (days - 1) * DAY_MS);
+    const weekStart  = new Date(todayStart - 6 * DAY_MS);
+    const completed  = { branch: { businessId }, status: 'COMPLETED' };
+
+    const [
+      sales, payments, bestRaw, inventory,
+      owingTotals, owingTop, supplierTotals, recent,
+    ] = await Promise.all([
+      prisma.sale.findMany({
+        where:  { ...completed, createdAt: { gte: rangeStart } },
+        select: {
+          total: true, vatAmount: true, createdAt: true,
+          cashier: { select: { name: true } },
+        },
+      }),
+      prisma.payment.groupBy({
+        by: ['method'],
+        where: { sale: { ...completed, createdAt: { gte: new Date(todayStart) } } },
+        _sum: { amount: true },
+      }),
+      prisma.saleItem.groupBy({
+        by: ['productId'],
+        where: { sale: { ...completed, createdAt: { gte: weekStart } } },
+        _sum: { quantity: true, total: true },
+        orderBy: { _sum: { total: 'desc' } },
+        take: 5,
+      }),
+      prisma.inventory.findMany({
+        where: { branch: { businessId }, product: { isActive: true } },
+        include: {
+          product: { select: { name: true, unit: true } },
+          branch:  { select: { name: true } },
+        },
+      }),
+      prisma.customer.aggregate({
+        where: { businessId, creditBalance: { gt: 0 } },
+        _sum: { creditBalance: true },
+        _count: { _all: true },
+      }),
+      prisma.customer.findMany({
+        where: { businessId, creditBalance: { gt: 0 } },
+        orderBy: { creditBalance: 'desc' },
+        take: 5,
+        select: { id: true, name: true, phone: true, creditBalance: true, creditLimit: true },
+      }),
+      prisma.supplier.aggregate({
+        where: { businessId, balanceOwed: { gt: 0 } },
+        _sum: { balanceOwed: true },
+        _count: { _all: true },
+      }),
+      prisma.sale.findMany({
+        where: completed,
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: {
+          id: true, total: true, createdAt: true,
+          cashier:  { select: { name: true } },
+          customer: { select: { name: true } },
+          payments: { select: { method: true } },
+          _count:   { select: { saleItems: true } },
+        },
+      }),
+    ]);
+
+    // Names for the best sellers
+    const products = await prisma.product.findMany({
+      where:  { id: { in: bestRaw.map(b => b.productId) }, businessId },
+      select: { id: true, name: true, unit: true },
+    });
+    const bestSellers = bestRaw
+      .map(b => {
+        const p = products.find(x => x.id === b.productId);
+        return p && {
+          name: p.name, unit: p.unit,
+          quantity: num(b._sum.quantity), revenue: round2(num(b._sum.total)),
+        };
+      })
+      .filter(Boolean);
+
+    // Sales per day, today vs yesterday, and per cashier
+    const buckets  = new Map();
+    const cashiers = new Map();
+    let today = { revenue: 0, vat: 0, salesCount: 0 };
+    let yesterday = { revenue: 0, salesCount: 0 };
+
+    for (const s of sales) {
+      const amount = num(s.total);
+      const key    = kenyaDateKey(s.createdAt);
+      const bucket = buckets.get(key) || { revenue: 0, salesCount: 0 };
+      bucket.revenue += amount;
+      bucket.salesCount += 1;
+      buckets.set(key, bucket);
+
+      const t = s.createdAt.getTime();
+      if (t >= todayStart) {
+        today.revenue += amount;
+        today.vat += num(s.vatAmount);
+        today.salesCount += 1;
+        const name = s.cashier?.name || 'Unknown';
+        const c = cashiers.get(name) || { name, salesCount: 0, revenue: 0 };
+        c.salesCount += 1;
+        c.revenue += amount;
+        cashiers.set(name, c);
+      } else if (t >= todayStart - DAY_MS) {
+        yesterday.revenue += amount;
+        yesterday.salesCount += 1;
+      }
+    }
+
+    const trend = Array.from({ length: days }, (_, i) => {
+      const key = kenyaDateKey(new Date(todayStart - (days - 1 - i) * DAY_MS));
+      const b   = buckets.get(key) || { revenue: 0, salesCount: 0 };
+      return { date: key, revenue: round2(b.revenue), salesCount: b.salesCount };
+    });
+
+    const methodTotals = { CASH: 0, MPESA: 0, BANK_TRANSFER: 0, CHEQUE: 0, CREDIT: 0 };
+    payments.forEach(p => { methodTotals[p.method] = round2(num(p._sum.amount)); });
+
+    const lowAll = inventory
+      .filter(i => num(i.quantity) <= num(i.reorderLevel))
+      .sort((a, b) => num(a.quantity) - num(b.quantity));
+
+    res.json({
+      generatedAt: new Date().toISOString(),
+      today: {
+        revenue:          round2(today.revenue),
+        vat:              round2(today.vat),
+        salesCount:       today.salesCount,
+        yesterdayRevenue: round2(yesterday.revenue),
+        yesterdaySales:   yesterday.salesCount,
+        payments:         methodTotals,
+      },
+      trend,
+      bestSellers,
+      cashiers: [...cashiers.values()]
+        .map(c => ({ ...c, revenue: round2(c.revenue) }))
+        .sort((a, b) => b.revenue - a.revenue),
+      lowStock: {
+        count: lowAll.length,
+        items: lowAll.slice(0, 6).map(i => ({
+          id:           i.id,
+          name:         i.product.name,
+          unit:         i.product.unit,
+          branch:       i.branch.name,
+          quantity:     num(i.quantity),
+          reorderLevel: num(i.reorderLevel),
+        })),
+      },
+      owing: {
+        count: owingTotals._count._all,
+        total: round2(num(owingTotals._sum.creditBalance)),
+        customers: owingTop.map(c => ({
+          id: c.id, name: c.name, phone: c.phone,
+          creditBalance: num(c.creditBalance), creditLimit: num(c.creditLimit),
+        })),
+      },
+      suppliersOwed: {
+        count: supplierTotals._count._all,
+        total: round2(num(supplierTotals._sum.balanceOwed)),
+      },
+      recentSales: recent.map(s => {
+        const methods = [...new Set(s.payments.map(p => p.method))];
+        return {
+          id:        s.id,
+          createdAt: s.createdAt,
+          total:     num(s.total),
+          cashier:   s.cashier?.name || '',
+          customer:  s.customer?.name || null,
+          items:     s._count.saleItems,
+          method:    methods.length === 1 ? methods[0] : 'SPLIT',
+        };
+      }),
+    });
+  } catch (error) {
+    console.error('Overview error:', error);
+    res.status(500).json({ error: 'Failed to load dashboard', message: error.message });
+  }
+};
