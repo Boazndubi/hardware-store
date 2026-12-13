@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react';
 import { customersAPI } from '../../api';
 import toast from 'react-hot-toast';
+import { Banknote, Smartphone, Landmark, FileText, Search, X } from 'lucide-react';
 
 const emptyForm = { name: '', phone: '', email: '', address: '', creditLimit: '' };
 
 const PAYMENT_METHODS = [
-  { id: 'CASH',          label: 'Cash',          icon: '💵' },
-  { id: 'MPESA',         label: 'M-Pesa',        icon: '📱' },
-  { id: 'BANK_TRANSFER', label: 'Bank Transfer', icon: '🏦' },
-  { id: 'CHEQUE',        label: 'Cheque',        icon: '📄' },
+  { id: 'CASH',          label: 'Cash',          icon: Banknote },
+  { id: 'MPESA',         label: 'M-Pesa',        icon: Smartphone },
+  { id: 'BANK_TRANSFER', label: 'Bank Transfer', icon: Landmark },
+  { id: 'CHEQUE',        label: 'Cheque',        icon: FileText },
 ];
 
 const kes = (n) => `KES ${Number(n || 0).toLocaleString('en-KE')}`;
@@ -166,7 +167,7 @@ export default function CustomersPage() {
 
       {/* Search */}
       <div className="relative">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray">🔍</span>
+        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray"><Search size={16} /></span>
         <input className="input pl-9" placeholder="Search by name or phone..."
           value={search} onChange={e => setSearch(e.target.value)}/>
       </div>
@@ -179,7 +180,7 @@ export default function CustomersPage() {
               {editingCustomer ? `Edit — ${editingCustomer.name}` : 'New Customer'}
             </h3>
             <button onClick={() => { setShowForm(false); setEditingCustomer(null); }}
-              className="text-brand-gray hover:text-brand-charcoal text-xl">✕</button>
+              className="text-brand-gray hover:text-brand-charcoal text-xl" aria-label="Close"><X size={20} /></button>
           </div>
           <form onSubmit={handleSubmit}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
@@ -338,7 +339,7 @@ export default function CustomersPage() {
                           ? 'bg-brand-orange text-white border-brand-orange'
                           : 'bg-white text-brand-gray border-brand-gray-mid hover:border-brand-orange'
                       }`}>
-                      <span className="text-base">{m.icon}</span>
+                      <m.icon size={16} />
                       {m.label}
                     </button>
                   ))}
@@ -368,14 +369,14 @@ export default function CustomersPage() {
               {paymentMethod === 'MPESA' && (
                 <div className="p-2 bg-blue-50 rounded-lg">
                   <p className="text-xs text-blue-700">
-                    📱 Phase 7: STK Push will auto-prompt the customer's phone via Safaricom Daraja API
+                    <Smartphone size={14} className="inline mr-1.5 -mt-0.5" />Phase 7: STK Push will auto-prompt the customer's phone via Safaricom Daraja API
                   </p>
                 </div>
               )}
               {paymentMethod === 'BANK_TRANSFER' && (
                 <div className="p-2 bg-yellow-50 rounded-lg">
                   <p className="text-xs text-yellow-700">
-                    🏦 Verify against bank statement before marking as received
+                    <Landmark size={14} className="inline mr-1.5 -mt-0.5" />Verify against bank statement before marking as received
                   </p>
                 </div>
               )}
