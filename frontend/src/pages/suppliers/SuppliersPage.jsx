@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { reportsAPI } from '../../api';
 import toast from 'react-hot-toast';
+import { Coins, TrendingUp, Landmark, Package, RefreshCw } from 'lucide-react';
 import {
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, AreaChart, Area, BarChart, Bar
@@ -83,7 +84,7 @@ export default function ReportsPage() {
       toast.success('Live mode ON — refreshing every 15s');
     } else {
       clearInterval(intervalRef.current);
-      if (data) toast('Live mode OFF', { icon: '⏸' });
+      if (data) toast('Live mode OFF');
     }
     return () => clearInterval(intervalRef.current);
   }, [liveMode, range]);
@@ -170,7 +171,7 @@ export default function ReportsPage() {
             onClick={() => loadReport()}
             className="px-4 py-2 rounded-lg text-sm font-medium bg-white border border-brand-gray-mid hover:border-brand-orange text-brand-gray hover:text-brand-orange transition-all"
           >
-            ↻ Refresh
+            <RefreshCw size={14} className="inline mr-1.5 -mt-0.5" />Refresh
           </button>
 
           <select
@@ -198,14 +199,14 @@ export default function ReportsPage() {
       {/* Stat cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[
-          { label: 'Total Revenue', value: kes(data.summary.totalRevenue), sub: `${data.summary.totalSales} sales`,          gradient: 'from-orange-500 to-orange-600', icon: '💰' },
-          { label: 'Gross Profit',  value: kes(data.summary.grossProfit),  sub: `${actualMargin}% actual margin`,            gradient: 'from-green-500 to-green-600',  icon: '📈' },
-          { label: 'VAT Collected', value: kes(data.summary.totalVAT),     sub: '16% rate',                                  gradient: 'from-blue-500 to-blue-600',    icon: '🏛️' },
-          { label: 'Cost of Goods', value: kes(data.summary.totalCOGS),    sub: 'Revenue minus COGS = profit',               gradient: 'from-gray-600 to-gray-700',    icon: '📦' },
+          { label: 'Total Revenue', value: kes(data.summary.totalRevenue), sub: `${data.summary.totalSales} sales`,          gradient: 'from-orange-500 to-orange-600', icon: Coins },
+          { label: 'Gross Profit',  value: kes(data.summary.grossProfit),  sub: `${actualMargin}% actual margin`,            gradient: 'from-green-500 to-green-600',  icon: TrendingUp },
+          { label: 'VAT Collected', value: kes(data.summary.totalVAT),     sub: '16% rate',                                  gradient: 'from-blue-500 to-blue-600',    icon: Landmark },
+          { label: 'Cost of Goods', value: kes(data.summary.totalCOGS),    sub: 'Revenue minus COGS = profit',               gradient: 'from-gray-600 to-gray-700',    icon: Package },
         ].map(stat => (
           <div key={stat.label} className={`relative overflow-hidden rounded-2xl p-5 bg-gradient-to-br ${stat.gradient} text-white shadow-lg`}>
             <div className="relative z-10">
-              <span className="text-2xl mb-3 block">{stat.icon}</span>
+              <stat.icon size={26} className="mb-3" />
               <p className="text-white/80 text-xs font-medium uppercase tracking-wider">{stat.label}</p>
               <p className="font-display text-2xl font-bold mt-1">{stat.value}</p>
               <p className="text-white/70 text-xs mt-1">{stat.sub}</p>

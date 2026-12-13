@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
+import { ShoppingCart, Boxes, Truck, BarChart3 } from 'lucide-react';
 
 export default function LoginPage() {
   const [email,    setEmail]    = useState('');
@@ -49,13 +50,13 @@ export default function LoginPage() {
         {/* Feature list */}
         <div className="space-y-4">
           {[
-            { icon: '⊙', text: 'Point of sale with M-Pesa support' },
-            { icon: '⊟', text: 'Real-time inventory across branches' },
-            { icon: '⊘', text: 'Supplier & purchase order management' },
-            { icon: '⊞', text: 'Live dashboard & profit reports' },
+            { icon: ShoppingCart, text: 'Point of sale with M-Pesa support' },
+            { icon: Boxes, text: 'Real-time inventory across branches' },
+            { icon: Truck, text: 'Supplier & purchase order management' },
+            { icon: BarChart3, text: 'Live dashboard & profit reports' },
           ].map(f => (
             <div key={f.text} className="flex items-center gap-3">
-              <span className="text-brand-orange text-xl">{f.icon}</span>
+              <f.icon size={20} className="text-brand-orange" />
               <span className="text-gray-300 text-sm">{f.text}</span>
             </div>
           ))}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { productsAPI, categoriesAPI } from '../../api';
 import toast from 'react-hot-toast';
+import { Search, X, AlertTriangle } from 'lucide-react';
 
 const UNITS = ['PCS', 'KG', 'M', 'L', 'BAG', 'BOX'];
 
@@ -80,7 +81,7 @@ export default function ProductsPage() {
 
       {/* Search */}
       <div className="relative">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray">⊙</span>
+        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray"><Search size={16} /></span>
         <input
           className="input pl-9"
           placeholder="Search by name or SKU..."
@@ -94,7 +95,7 @@ export default function ProductsPage() {
         <div className="card border-brand-orange/30 animate-fadeIn">
           <div className="flex items-center justify-between mb-4">
             <h3 className="font-display text-xl font-bold text-brand-charcoal">New Product</h3>
-            <button onClick={() => setShowForm(false)} className="text-brand-gray hover:text-brand-charcoal text-xl">✕</button>
+            <button onClick={() => setShowForm(false)} className="text-brand-gray hover:text-brand-charcoal text-xl" aria-label="Close"><X size={20} /></button>
           </div>
           <form onSubmit={handleSubmit}>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-4">
@@ -203,7 +204,7 @@ export default function ProductsPage() {
                     <span className={`font-mono text-sm font-semibold ${isLow ? 'text-red-500' : 'text-brand-charcoal'}`}>
                       {stock}
                     </span>
-                    {isLow && <span className="ml-1 text-xs text-red-400">⚠ low</span>}
+                    {isLow && <span className="ml-1 inline-flex items-center gap-0.5 text-xs text-red-500"><AlertTriangle size={12} />low</span>}
                   </td>
                   <td className="table-cell text-center">
                     <span className={product.isActive ? 'badge-green' : 'badge-red'}>

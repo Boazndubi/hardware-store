@@ -2,15 +2,16 @@ import { useState, useEffect, useRef, useMemo } from 'react';
 import { productsAPI, salesAPI, customersAPI } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
+import { Banknote, Smartphone, Landmark, FileText, AlertTriangle, CheckCircle2, Info, Printer, Search, X, Package, ShoppingCart, Trash2, Check } from 'lucide-react';
 
 // ─────────────────────────────────────────────
 // Constants
 // ─────────────────────────────────────────────
 const PAYMENT_METHODS = [
-  { id: 'CASH',          label: 'Cash',     icon: '💵' },
-  { id: 'MPESA',         label: 'M-Pesa',   icon: '📱' },
-  { id: 'CREDIT',        label: 'Credit',   icon: '📝' },
-  { id: 'BANK_TRANSFER', label: 'Bank',     icon: '🏦' },
+  { id: 'CASH',          label: 'Cash',     icon: Banknote },
+  { id: 'MPESA',         label: 'M-Pesa',   icon: Smartphone },
+  { id: 'CREDIT',        label: 'Credit',   icon: FileText },
+  { id: 'BANK_TRANSFER', label: 'Bank',     icon: Landmark },
 ];
 
 const kes = (n) =>
@@ -36,7 +37,7 @@ function CreditConfirmation({ sale, customers, customerId }) {
   return (
     <div className="p-6 border-b border-brand-gray-mid bg-orange-50">
       <div className="w-16 h-16 bg-orange-100 rounded-full flex items-center justify-center mx-auto mb-3">
-        <span className="text-3xl">📝</span>
+        <FileText size={28} className="text-orange-600" />
       </div>
       <h2 className="font-display text-2xl font-bold text-orange-700 text-center">
         Credit Sale Recorded
@@ -89,7 +90,7 @@ function CreditConfirmation({ sale, customers, customerId }) {
         </div>
         <div className="p-2 bg-orange-50 rounded-lg border border-orange-200">
           <p className="text-xs text-orange-700">
-            ⚠ This customer now has an outstanding balance. They will appear
+            <AlertTriangle size={14} className="inline mr-1 -mt-0.5" />This customer now has an outstanding balance. They will appear
             on the dashboard under "Unpaid Customer Balances".
           </p>
         </div>
@@ -115,7 +116,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
         {method === 'CASH' && (
           <div className="p-5 text-center bg-green-50 border-b border-green-100">
             <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2">
-              <span className="text-3xl">✅</span>
+              <CheckCircle2 size={30} className="text-green-600" />
             </div>
             <h2 className="font-display text-xl font-bold text-green-700">Cash Payment Received</h2>
             <p className="text-green-600 text-sm mt-0.5">Payment confirmed successfully</p>
@@ -133,7 +134,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
         {method === 'MPESA' && (
           <div className="p-5 text-center bg-green-50 border-b border-green-100">
             <div className="w-14 h-14 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-2">
-              <span className="text-3xl">📱</span>
+              <Smartphone size={28} className="text-green-600" />
             </div>
             <h2 className="font-display text-xl font-bold text-green-700">M-Pesa Recorded</h2>
             <p className="text-green-600 text-sm mt-0.5">Reference saved successfully</p>
@@ -147,7 +148,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
             )}
             <div className="mt-2 p-2 bg-blue-50 rounded-lg text-left">
               <p className="text-xs text-blue-600">
-                📌 Phase 7: STK Push will auto-confirm via Safaricom Daraja API
+                <Info size={14} className="inline mr-1.5 -mt-0.5" />Phase 7: STK Push will auto-confirm via Safaricom Daraja API
               </p>
             </div>
           </div>
@@ -164,7 +165,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
         {method === 'BANK_TRANSFER' && (
           <div className="p-5 text-center bg-blue-50 border-b border-blue-100">
             <div className="w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-2">
-              <span className="text-3xl">🏦</span>
+              <Landmark size={28} className="text-blue-600" />
             </div>
             <h2 className="font-display text-xl font-bold text-blue-700">Bank Transfer Pending</h2>
             <p className="text-blue-600 text-sm mt-0.5">Awaiting clearance confirmation</p>
@@ -176,7 +177,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
               <span className="badge-orange">Pending clearance</span>
               <div className="p-2 bg-yellow-50 rounded-lg">
                 <p className="text-xs text-yellow-700">
-                  ⚠ Bank transfers take 1–3 business days.
+                  <AlertTriangle size={14} className="inline mr-1 -mt-0.5" />Bank transfers take 1–3 business days.
                   Accountant must confirm clearance before goods are released.
                 </p>
               </div>
@@ -266,7 +267,7 @@ function ReceiptModal({ sale, customers, customerId, amountPaid, onClose }) {
             Close
           </button>
           <button onClick={() => window.print()} className="btn-primary flex-1">
-            🖨 Print
+            <Printer size={16} /> Print
           </button>
         </div>
       </div>
@@ -431,7 +432,7 @@ export default function POSPage() {
       setAmountPaid('');
       setCustomerId('');
       setPaymentMethod('CASH');
-      toast.success('Sale completed ✅');
+      toast.success('Sale completed');
 
       // Refresh products stock levels
       productsAPI.getAll({ limit: 500 }).then(r => setProducts(r.data));
@@ -473,7 +474,7 @@ export default function POSPage() {
 
           {/* Search */}
           <div className="relative mb-3 flex-shrink-0">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray">🔍</span>
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-brand-gray"><Search size={16} /></span>
             <input
               ref={searchRef}
               className="input pl-10 py-3 text-base"
@@ -485,7 +486,7 @@ export default function POSPage() {
               <button
                 onClick={() => { setSearch(''); searchRef.current?.focus(); }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-brand-gray hover:text-brand-charcoal"
-              >✕</button>
+              ><X size={16} /></button>
             )}
           </div>
 
@@ -510,7 +511,7 @@ export default function POSPage() {
           <div className="flex-1 overflow-y-auto min-h-0">
             {filtered.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-64 text-brand-gray">
-                <span className="text-4xl mb-3">📦</span>
+                <Package size={40} className="mb-3 text-gray-300" />
                 <p className="text-sm">
                   {search || activeCategory !== 'ALL'
                     ? 'No products found'
@@ -577,7 +578,7 @@ export default function POSPage() {
           <div className="flex-1 overflow-y-auto min-h-0 px-5 py-3">
             {cart.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-48 text-brand-gray">
-                <span className="text-4xl mb-3">🛒</span>
+                <ShoppingCart size={40} className="mb-3 text-gray-300" />
                 <p className="text-sm">Cart is empty</p>
                 <p className="text-xs mt-1">Click a product to add it</p>
               </div>
@@ -619,7 +620,7 @@ export default function POSPage() {
                     <button
                       onClick={() => removeFromCart(item.id)}
                       className="text-brand-gray hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100"
-                    >🗑</button>
+                    ><Trash2 size={16} /></button>
                   </div>
                 ))}
               </div>
@@ -658,7 +659,7 @@ export default function POSPage() {
                       : 'bg-brand-gray-light text-brand-gray hover:bg-brand-gray-mid'
                   }`}
                 >
-                  <span className="text-lg">{m.icon}</span>
+                  <m.icon size={20} />
                   {m.label}
                 </button>
               ))}
@@ -700,7 +701,7 @@ export default function POSPage() {
                   { label: 'Exact', fn: () => quickAmount(1) },
                   { label: '1.5x',  fn: () => quickAmount(1.5) },
                   { label: '2x',    fn: () => quickAmount(2) },
-                  { label: 'Round ↑', fn: () => setAmountPaid((Math.ceil(total / 100) * 100).toString()) },
+                  { label: 'Round up', fn: () => setAmountPaid((Math.ceil(total / 100) * 100).toString()) },
                 ].map(btn => (
                   <button
                     key={btn.label}
@@ -725,7 +726,7 @@ export default function POSPage() {
                     </>
                   ) : (
                     <>
-                      <span className="text-green-600 font-medium">Exact amount ✓</span>
+                      <span className="inline-flex items-center gap-1 text-green-600 font-medium"><Check size={14} />Exact amount</span>
                     </>
                   )}
                 </div>
