@@ -9,7 +9,7 @@ export default defineConfig({
     // so you don't get CORS errors when calling from the browser
     proxy: {
       '/api': {
-        target: 'http://backend:5000',
+        target: 'http://localhost:5000',
         changeOrigin: true,
       },
     },
