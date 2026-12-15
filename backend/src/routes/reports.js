@@ -1,6 +1,7 @@
 // Report Routes
 import { Router } from 'express';
 import { getAnalytics } from '../controllers/analyticsController.js';
+import { getOperations } from '../controllers/operationsController.js';
 import {
   getDashboard,
   getOverview,
@@ -18,6 +19,7 @@ const reportAccess = [authenticate, authorize('OWNER', 'MANAGER', 'ACCOUNTANT')]
 router.get('/dashboard',    ...reportAccess, getDashboard);
 router.get('/overview',     ...reportAccess, getOverview);
 router.get('/analytics',    ...reportAccess, getAnalytics);
+router.get('/operations',   ...reportAccess, getOperations);
 router.get('/sales',        ...reportAccess, getSalesReport);
 router.get('/stock',        ...reportAccess, getStockReport);
 router.get('/best-sellers', ...reportAccess, getBestSellers);

@@ -94,6 +94,7 @@ export const reportsAPI = {
   dashboard: () => api.get('/reports/dashboard'),
   overview: (params) => api.get('/reports/overview', { params }),
   analytics: (params) => api.get('/reports/analytics', { params }),
+  operations: () => api.get('/reports/operations'),
   sales: (params) => api.get('/reports/sales', { params }),
   stock: (params) => api.get('/reports/stock', { params }),
   bestSellers: (params) => api.get('/reports/best-sellers', { params }),
